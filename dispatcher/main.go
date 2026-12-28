@@ -15,7 +15,10 @@ const (
 	idle    = "idle"
 	running = "running"
 	done    = "done"
+	failed  = "failed"
 )
+
+const maxTries = 3
 
 const lease = 30 * time.Second
 
@@ -24,11 +27,22 @@ type item struct {
 	status   string
 	result   task.Result
 	deadline time.Time
+	tries    int
 }
 
 type Dispatcher struct {
 	mu    sync.Mutex
 	items []item
+}
+
+func giveBack(it *item) {
+	if it.tries >= maxTries {
+		it.status = failed
+		fmt.Printf("Task %d failed after %d tries with error: %s\n", it.task.ID, it.tries, it.result.Error)
+		return
+	}
+	it.status = idle
+	fmt.Printf("Task %d returned to idle for retry (try %d)\n", it.task.ID, it.tries)
 }
 
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request) {
@@ -43,11 +57,15 @@ func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such task", http.StatusBadRequest)
 		return
 	}
+	d.items[rep.ID].result = rep.Result
+	if rep.Result.Error != "" {
+		giveBack(&d.items[rep.ID])
+		return
+	}
 	if d.items[rep.ID].status == done {
 		return
 	}
 	d.items[rep.ID].status = done
-	d.items[rep.ID].result = rep.Result
 	fmt.Printf("Task %d completed with result: %+v\n", rep.ID, rep.Result)
 }
 
@@ -64,8 +82,7 @@ func resetExpired(items []item) {
 	now := time.Now()
 	for i := range items {
 		if items[i].status == running && now.After(items[i].deadline) {
-			items[i].status = idle
-			fmt.Printf("Task %d expired and reset to idle\n", items[i].task.ID)
+			giveBack(&items[i])
 		}
 	}
 }
@@ -77,6 +94,7 @@ func (d *Dispatcher) claim(w http.ResponseWriter, r *http.Request) {
 	if i := findIdle(d.items); i != -1 {
 		d.items[i].status = running
 		d.items[i].deadline = time.Now().Add(lease)
+		d.items[i].tries++
 		json.NewEncoder(w).Encode(d.items[i].task)
 		return
 	} else {
@@ -90,6 +108,7 @@ func main() {
 		t := task.Task{ID: i, Config: fmt.Sprintf(`{"seed":%d}`, i+1)}
 		d.items = append(d.items, item{task: t, status: idle})
 	}
+	d.items = append(d.items, item{task: task.Task{ID: 5, Config: `{"seed":-1}`}, status: idle})
 	http.HandleFunc("POST /claim", d.claim)
 	http.HandleFunc("POST /report", d.report)
 	fmt.Println("listening on :8080")

@@ -9,6 +9,7 @@ type Result struct {
 	Seed   int            `json:"seed"`
 	Vp     map[string]int `json:"vp"`
 	Winner string         `json:"winner"`
+	Error  string         `json:"error"`
 }
 
 type Report struct {

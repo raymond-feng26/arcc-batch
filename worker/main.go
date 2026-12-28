@@ -78,8 +78,7 @@ func main() {
 		fmt.Printf("got task: %+v\n", t)
 		res, err := runMatch(t.Config)
 		if err != nil {
-			fmt.Printf("runMatch error: %v\n", err)
-			continue
+			res.Error = err.Error()
 		}
 		fmt.Printf("result: %+v\n", res)
 		if err := report(t.ID, res); err != nil {
@@ -87,4 +86,5 @@ func main() {
 			continue
 		}
 	}
+
 }

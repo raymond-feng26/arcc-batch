@@ -6,10 +6,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
 )
+
+func env(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
 
 func report(id int, res task.Result) error {
 	body, err := json.Marshal(task.Report{ID: id, Result: res})
@@ -31,7 +39,7 @@ func report(id int, res task.Result) error {
 func runMatch(config string) (task.Result, error) {
 	var res task.Result
 	cmd := exec.Command("node", "match.mjs", "--jobs")
-	cmd.Dir = "../match_sim/headless"
+	cmd.Dir = env("SIM_DIR", "../match_sim/headless")
 	cmd.Stdin = strings.NewReader(config)
 	out, err := cmd.Output()
 	if err != nil {
@@ -43,7 +51,7 @@ func runMatch(config string) (task.Result, error) {
 	return res, nil
 }
 
-const server = "http://localhost:8080"
+var server = env("SERVER", "http://localhost:8080")
 
 // 返回：任务、有没有拿到、出没出错
 func claim() (task.Task, bool, error) {

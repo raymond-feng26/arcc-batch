@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"arcc-batch/task"
 
@@ -26,6 +27,13 @@ type Row struct {
 	Wins     int    `json:"wins"`
 	Losses   int    `json:"losses"`
 	Draws    int    `json:"draws"`
+}
+
+func env(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
 }
 
 func (d *Dispatcher) submit(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +180,7 @@ func (d *Dispatcher) claim(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
-	db, err := pgxpool.New(context.Background(), "postgres:///arcc?host=/var/run/postgresql")
+	db, err := pgxpool.New(context.Background(), env("DATABASE_URL", "postgres:///arcc?host=/var/run/postgresql"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -181,6 +189,7 @@ func main() {
 	http.HandleFunc("POST /report", d.report)
 	http.HandleFunc("GET /experiments/{name}", d.results)
 	http.HandleFunc("POST /experiments", d.submit)
-	fmt.Println("listening on :8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	port := env("PORT", "8080")
+	fmt.Println("listening on :" + port)
+	log.Fatal(http.ListenAndServe(":"+port, nil))
 }

@@ -1,6 +1,6 @@
 {
   "name": "fight-mode",
-  "seeds": 50,
+  "seeds": 52,
   "strategies": {
     "patrol": {"sentry": {"fight": {"mode": "patrol"}}},
     "chase":  {"sentry": {"fight": {"mode": "chase"}}}

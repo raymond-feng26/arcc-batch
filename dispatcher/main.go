@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sync"
-	"time"
 
 	"arcc-batch/task"
 
@@ -20,6 +18,14 @@ type Experiment struct {
 	Name       string         `json:"name"`
 	Seeds      int            `json:"seeds"`
 	Strategies map[string]any `json:"strategies"` // 策略名 → 红方的设置
+}
+
+type Row struct {
+	Strategy string `json:"strategy"`
+	Matches  int    `json:"matches"`
+	Wins     int    `json:"wins"`
+	Losses   int    `json:"losses"`
+	Draws    int    `json:"draws"`
 }
 
 func (d *Dispatcher) submit(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +58,16 @@ func (d *Dispatcher) submit(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "added %d tasks\n", added)
 }
 
+const resultsSQL = `SELECT strategy,
+       count(*) AS matches,
+       count(*) FILTER (WHERE result->>'winner' = 'red')  AS wins,
+       count(*) FILTER (WHERE result->>'winner' = 'blue') AS losses,
+       count(*) FILTER (WHERE result->>'winner' = 'draw') AS draws
+FROM tasks
+WHERE experiment = $1 AND status = 'done'
+GROUP BY strategy
+ORDER BY strategy;`
+
 const insertSQL = `
 INSERT INTO tasks (experiment, strategy, seed, config)
 VALUES ($1, $2, $3, $4)
@@ -82,39 +98,35 @@ const giveBackSQL = `UPDATE tasks
 SET status =CASE WHEN tries >= 3 THEN 'failed' ELSE 'idle' END , result = $2
 WHERE id = $1 AND status = 'running'`
 
-const (
-	idle    = "idle"
-	running = "running"
-	done    = "done"
-	failed  = "failed"
-)
-
-const maxTries = 3
-
-const lease = 30 * time.Second
-
-type item struct {
-	task     task.Task
-	status   string
-	result   task.Result
-	deadline time.Time
-	tries    int
-}
-
 type Dispatcher struct {
-	mu    sync.Mutex
-	items []item
-	db    *pgxpool.Pool
+	db *pgxpool.Pool
 }
 
-func giveBack(it *item) {
-	if it.tries >= maxTries {
-		it.status = failed
-		fmt.Printf("Task %d failed after %d tries with error: %s\n", it.task.ID, it.tries, it.result.Error)
+func (d *Dispatcher) results(w http.ResponseWriter, r *http.Request) {
+	rows, err := d.db.Query(r.Context(), resultsSQL, r.PathValue("name"))
+	if err != nil {
+		http.Error(w, "database error", http.StatusInternalServerError)
+		log.Println("results:", err)
 		return
 	}
-	it.status = idle
-	fmt.Printf("Task %d returned to idle for retry (try %d)\n", it.task.ID, it.tries)
+	defer rows.Close()
+
+	out := []Row{}
+	for rows.Next() {
+		var x Row
+		if err := rows.Scan(&x.Strategy, &x.Matches, &x.Wins, &x.Losses, &x.Draws); err != nil {
+			http.Error(w, "database error", http.StatusInternalServerError)
+			log.Println("results:", err)
+			return
+		}
+		out = append(out, x)
+	}
+	if err := rows.Err(); err != nil {
+		http.Error(w, "database error", http.StatusInternalServerError)
+		log.Println("results:", err)
+		return
+	}
+	json.NewEncoder(w).Encode(out)
 }
 
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request) {
@@ -141,24 +153,6 @@ func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request) {
 	fmt.Printf("Task %d reported with result: %+v, tag: %d\n", rep.ID, rep.Result, tag.RowsAffected())
 }
 
-func findIdle(state []item) int {
-	for i, s := range state {
-		if s.status == idle {
-			return i
-		}
-	}
-	return -1
-}
-
-func resetExpired(items []item) {
-	now := time.Now()
-	for i := range items {
-		if items[i].status == running && now.After(items[i].deadline) {
-			giveBack(&items[i])
-		}
-	}
-}
-
 func (d *Dispatcher) claim(w http.ResponseWriter, r *http.Request) {
 	var t task.Task
 	if _, err := d.db.Exec(r.Context(), expireSQL); err != nil {
@@ -183,13 +177,9 @@ func main() {
 		log.Fatal(err)
 	}
 	d := &Dispatcher{db: db}
-	for i := 0; i < 5; i++ {
-		t := task.Task{ID: i, Config: fmt.Sprintf(`{"seed":%d}`, i+1)}
-		d.items = append(d.items, item{task: t, status: idle})
-	}
-	d.items = append(d.items, item{task: task.Task{ID: 5, Config: `{"seed":-1}`}, status: idle})
 	http.HandleFunc("POST /claim", d.claim)
 	http.HandleFunc("POST /report", d.report)
+	http.HandleFunc("GET /experiments/{name}", d.results)
 	http.HandleFunc("POST /experiments", d.submit)
 	fmt.Println("listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))

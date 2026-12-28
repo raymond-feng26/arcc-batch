@@ -16,6 +16,47 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type Experiment struct {
+	Name       string         `json:"name"`
+	Seeds      int            `json:"seeds"`
+	Strategies map[string]any `json:"strategies"` // 策略名 → 红方的设置
+}
+
+func (d *Dispatcher) submit(w http.ResponseWriter, r *http.Request) {
+	var exp Experiment
+	if err := json.NewDecoder(r.Body).Decode(&exp); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	if exp.Name == "" || exp.Seeds <= 0 || len(exp.Strategies) == 0 {
+		http.Error(w, "invalid experiment", http.StatusBadRequest)
+		return
+	}
+	var added int64
+	for seed := 1; seed <= exp.Seeds; seed++ {
+		for strategy, red := range exp.Strategies {
+			config, err := json.Marshal(map[string]any{"seed": seed, "red": red})
+			if err != nil {
+				http.Error(w, "json marshal error", http.StatusInternalServerError)
+				return
+			}
+			tag, err := d.db.Exec(r.Context(), insertSQL, exp.Name, strategy, seed, string(config))
+			if err != nil {
+				log.Println("submit:", err)
+				http.Error(w, "database error", http.StatusInternalServerError)
+				return
+			}
+			added += tag.RowsAffected()
+		}
+	}
+	fmt.Fprintf(w, "added %d tasks\n", added)
+}
+
+const insertSQL = `
+INSERT INTO tasks (experiment, strategy, seed, config)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT DO NOTHING`
+
 const claimSQL = `
 UPDATE tasks
 SET status = 'running', tries = tries + 1, deadline = now() + interval '30 seconds'
@@ -97,7 +138,7 @@ func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database error", http.StatusInternalServerError)
 		return
 	}
-	fmt.Printf("Task %d reported with result: %+v, tag: %s\n", rep.ID, rep.Result, tag.RowsAffected())
+	fmt.Printf("Task %d reported with result: %+v, tag: %d\n", rep.ID, rep.Result, tag.RowsAffected())
 }
 
 func findIdle(state []item) int {
@@ -149,6 +190,7 @@ func main() {
 	d.items = append(d.items, item{task: task.Task{ID: 5, Config: `{"seed":-1}`}, status: idle})
 	http.HandleFunc("POST /claim", d.claim)
 	http.HandleFunc("POST /report", d.report)
+	http.HandleFunc("POST /experiments", d.submit)
 	fmt.Println("listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

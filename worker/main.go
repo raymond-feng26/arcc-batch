@@ -18,8 +18,8 @@ var client = &http.Client{Timeout: 30 * time.Second}
 
 type Sim struct {
 	cmd *exec.Cmd
-	in  io.WriteCloser // 往里写设置
-	out *bufio.Reader  // 从里面读比分
+	in  io.WriteCloser // one line of settings per match
+	out *bufio.Reader  // one line of result per match
 }
 
 func startSim() (*Sim, error) {
@@ -44,7 +44,8 @@ func (s *Sim) stop() {
 	s.cmd.Wait()
 }
 
-// 向 Google 要身份证明，只在云上有用
+// identityToken asks the metadata server for a token the dispatcher will accept.
+// It only works on Google Cloud.
 func identityToken() (string, error) {
 	url := "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=" + server
 	req, err := http.NewRequest("GET", url, nil)
@@ -64,7 +65,7 @@ func identityToken() (string, error) {
 	return string(b), err
 }
 
-// 发 POST，https 的地址就带上身份证明
+// post sends a request to the dispatcher, with an identity token if it is on https.
 func post(path string, body []byte) (*http.Response, error) {
 	req, err := http.NewRequest("POST", server+path, bytes.NewReader(body))
 	if err != nil {
@@ -106,7 +107,6 @@ func report(id int, res task.Result) error {
 
 func (s *Sim) runMatch(config string) (task.Result, error) {
 	var res task.Result
-	// 1. 写一行进去：fmt.Fprintln(s.in, config)，它返回两个值，第二个是 err
 	if _, err := fmt.Fprintln(s.in, config); err != nil {
 		return res, err
 	}
@@ -122,16 +122,16 @@ func (s *Sim) runMatch(config string) (task.Result, error) {
 
 var server = env("SERVER", "http://localhost:8080")
 
-// 返回：任务、有没有拿到、出没出错
+// claim asks for a task. The bool is false when there is nothing to do right now.
 func claim() (task.Task, bool, error) {
 	var t task.Task
 	resp, err := post("/claim", nil)
 	if err != nil {
-		return t, false, err // 连不上 dispatcher
+		return t, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNoContent {
-		return t, false, nil // 204，现在没活
+		return t, false, nil
 	}
 	if resp.StatusCode != http.StatusOK {
 		return t, false, fmt.Errorf("claim: %s", resp.Status)

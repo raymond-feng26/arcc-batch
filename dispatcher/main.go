@@ -18,7 +18,7 @@ import (
 type Experiment struct {
 	Name       string         `json:"name"`
 	Seeds      int            `json:"seeds"`
-	Strategies map[string]any `json:"strategies"` // 策略名 → 红方的设置
+	Strategies map[string]any `json:"strategies"` // strategy name to red team settings
 }
 
 type Row struct {
@@ -106,7 +106,7 @@ SET status = 'done', result = $2, finished_at = now()
 WHERE id = $1 AND status <> 'done'`
 
 const giveBackSQL = `UPDATE tasks
-SET status =CASE WHEN tries >= 3 THEN 'failed' ELSE 'idle' END , result = $2
+SET status = CASE WHEN tries >= 3 THEN 'failed' ELSE 'idle' END, result = $2
 WHERE id = $1 AND status = 'running'`
 
 type Dispatcher struct {

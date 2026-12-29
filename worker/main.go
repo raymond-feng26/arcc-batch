@@ -88,8 +88,8 @@ func env(name, def string) string {
 	return def
 }
 
-func report(id int, res task.Result) error {
-	body, err := json.Marshal(task.Report{ID: id, Result: res})
+func report(rep task.Report) error {
+	body, err := json.Marshal(rep)
 	if err != nil {
 		return err
 	}
@@ -143,6 +143,7 @@ func claim() (task.Task, bool, error) {
 }
 
 func main() {
+	worker := env("CLOUD_RUN_TASK_INDEX", "local")
 	maxIdle, err := time.ParseDuration(env("MAX_IDLE", "0"))
 	lastWork := time.Now()
 	var sim *Sim
@@ -176,14 +177,16 @@ func main() {
 			continue
 		}
 		fmt.Printf("got task: %+v\n", t)
+		start := time.Now()
 		res, err := sim.runMatch(t.Config)
+		runMs := time.Since(start).Milliseconds()
 		if err != nil {
 			res.Error = err.Error()
 			sim.stop()
 			sim = nil
 		}
 		fmt.Printf("result: %+v\n", res)
-		if err := report(t.ID, res); err != nil {
+		if err := report(task.Report{ID: t.ID, Result: res, Worker: worker, RunMs: runMs}); err != nil {
 			fmt.Printf("report error: %v\n", err)
 			continue
 		}

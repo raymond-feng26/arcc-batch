@@ -11,5 +11,7 @@ CREATE TABLE tasks (
   deadline    TIMESTAMPTZ,
   result      JSONB,
   finished_at TIMESTAMPTZ,
+  worker      TEXT,
+  run_ms    BIGINT,
   UNIQUE (experiment, strategy, seed)
 );

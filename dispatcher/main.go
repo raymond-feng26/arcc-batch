@@ -102,11 +102,11 @@ SET status = CASE WHEN tries >= 3 THEN 'failed' ELSE 'idle' END
 WHERE status = 'running' AND now() > deadline`
 
 const doneSQL = `UPDATE tasks
-SET status = 'done', result = $2, finished_at = now()
+SET status = 'done', result = $2, worker = $3, run_ms = $4, finished_at = now()
 WHERE id = $1 AND status <> 'done'`
 
 const giveBackSQL = `UPDATE tasks
-SET status = CASE WHEN tries >= 3 THEN 'failed' ELSE 'idle' END, result = $2
+SET status = CASE WHEN tries >= 3 THEN 'failed' ELSE 'idle' END, result = $2, worker = $3, run_ms = $4
 WHERE id = $1 AND status = 'running'`
 
 type Dispatcher struct {
@@ -155,7 +155,7 @@ func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request) {
 	if rep.Result.Error != "" {
 		sql = giveBackSQL
 	}
-	tag, err := d.db.Exec(r.Context(), sql, rep.ID, string(body))
+	tag, err := d.db.Exec(r.Context(), sql, rep.ID, string(body), rep.Worker, rep.RunMs)
 	if err != nil {
 		log.Println("report:", err)
 		http.Error(w, "database error", http.StatusInternalServerError)

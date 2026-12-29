@@ -15,4 +15,6 @@ type Result struct {
 type Report struct {
 	ID     int    `json:"id"`
 	Result Result `json:"result"`
+	Worker string `json:"worker"`
+	RunMs  int64  `json:"run_ms"`
 }

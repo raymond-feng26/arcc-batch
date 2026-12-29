@@ -1,0 +1,8 @@
+{
+  "name": "bench-50",
+  "seeds": 500,
+  "strategies": {
+    "patrol": {"sentry": {"fight": {"mode": "patrol"}}},
+    "chase":  {"sentry": {"fight": {"mode": "chase"}}}
+  }
+}

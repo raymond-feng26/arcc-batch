@@ -46,7 +46,8 @@ func (d *Dispatcher) submit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid experiment", http.StatusBadRequest)
 		return
 	}
-	var added int64
+	var strategies, configs []string
+	var seeds []int
 	for seed := 1; seed <= exp.Seeds; seed++ {
 		for strategy, red := range exp.Strategies {
 			config, err := json.Marshal(map[string]any{"seed": seed, "red": red})
@@ -54,16 +55,18 @@ func (d *Dispatcher) submit(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "json marshal error", http.StatusInternalServerError)
 				return
 			}
-			tag, err := d.db.Exec(r.Context(), insertSQL, exp.Name, strategy, seed, string(config))
-			if err != nil {
-				log.Println("submit:", err)
-				http.Error(w, "database error", http.StatusInternalServerError)
-				return
-			}
-			added += tag.RowsAffected()
+			strategies = append(strategies, strategy)
+			seeds = append(seeds, seed)
+			configs = append(configs, string(config))
 		}
 	}
-	fmt.Fprintf(w, "added %d tasks\n", added)
+	tag, err := d.db.Exec(r.Context(), insertSQL, exp.Name, strategies, seeds, configs)
+	if err != nil {
+		log.Println("submit:", err)
+		http.Error(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	fmt.Fprintf(w, "%d tasks added\n", tag.RowsAffected())
 }
 
 const resultsSQL = `SELECT strategy,
@@ -78,7 +81,7 @@ ORDER BY strategy;`
 
 const insertSQL = `
 INSERT INTO tasks (experiment, strategy, seed, config)
-VALUES ($1, $2, $3, $4)
+SELECT $1, * FROM unnest($2::text[], $3::int[], $4::text[])
 ON CONFLICT DO NOTHING`
 
 const claimSQL = `
@@ -99,7 +102,7 @@ SET status = CASE WHEN tries >= 3 THEN 'failed' ELSE 'idle' END
 WHERE status = 'running' AND now() > deadline`
 
 const doneSQL = `UPDATE tasks
-SET status = 'done', result = $2
+SET status = 'done', result = $2, finished_at = now()
 WHERE id = $1 AND status <> 'done'`
 
 const giveBackSQL = `UPDATE tasks

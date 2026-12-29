@@ -1,0 +1,8 @@
+{
+  "name": "kill-test",
+  "seeds": 100,
+  "strategies": {
+    "patrol": {"sentry": {"fight": {"mode": "patrol"}}},
+    "chase":  {"sentry": {"fight": {"mode": "chase"}}}
+  }
+}

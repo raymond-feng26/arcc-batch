@@ -125,6 +125,5 @@ The database password is in Secret Manager. The dispatcher runs as an account th
 
 ## Not done yet
 
-- There are no automated tests.
 - 50 workers are 39.7x as fast as one, not 50x. I haven't found out where the rest goes. Saving how long each match took, and on which worker, would be the first step.
 - Results don't record which version of the simulator they came from.

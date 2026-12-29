@@ -11,3 +11,4 @@ FROM match-sim
 COPY --from=build /worker /worker
 ENV SIM_DIR=/app/headless
 ENTRYPOINT ["/worker"]
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
